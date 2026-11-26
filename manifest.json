@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "AI Rewriter",
+  "version": "1.0.0",
+  "description": "Rewrites selected text using an OpenAI-compatible API.",
+  "permissions": ["storage", "contextMenus", "activeTab"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"],
+    "type": "module"
+  },
+  "action": {
+    "default_title": "AI Rewrite",
+    "default_popup": "popup.html"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "css": ["rewrite.css"]
+    }
+  ]
+}
