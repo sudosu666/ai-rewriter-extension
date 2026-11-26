@@ -1,0 +1,15 @@
+{
+  "name": "ai-rewriter-extension",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node scripts/build-chrome.mjs"
+  },
+  "dependencies": {
+    "@mlc-ai/web-llm": "0.2.89"
+  },
+  "devDependencies": {
+    "vite": "6.1.0"
+  }
+}

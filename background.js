@@ -1,4 +1,8 @@
 const MENU_ID = "ai-rewrite-selection";
+const ENGINE_PORT_NAME = "ai-rewriter-local-engine";
+const pendingLocalRequests = new Map();
+let localPort;
+let engineCreation;
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
@@ -21,19 +25,41 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== ENGINE_PORT_NAME) return;
+  localPort = port;
+  port.onMessage.addListener((message) => {
+    if (message.type === "LOCAL_STATUS") return;
+    const pending = pendingLocalRequests.get(message.id);
+    if (!pending) return;
+    pendingLocalRequests.delete(message.id);
+    message.ok ? pending.resolve(message.raw) : pending.reject(new Error(message.error));
+  });
+  port.onDisconnect.addListener(() => {
+    if (localPort === port) localPort = undefined;
+  });
+});
+
 async function rewrite(text, instruction) {
   const settings = await chrome.storage.local.get({
+    mode: "cloud",
     apiUrl: "https://api.openai.com/v1/chat/completions",
     apiKey: "",
     model: "gpt-4.1-mini",
     variants: 3,
+    localModel: "Qwen3.5-0.8B-q4f16_1-MLC",
   });
   settings.apiUrl = settings.apiUrl.trim();
   settings.apiKey = settings.apiKey.trim();
   settings.model = settings.model.trim();
-  if (!settings.apiKey) throw new Error("Add an API key in the extension settings.");
-
   const count = Math.min(Math.max(Number(settings.variants) || 3, 1), 5);
+  if (settings.mode === "chrome" || settings.mode === "webllm") {
+    const raw = await rewriteLocally(settings.mode, { text, instruction, variants: count, model: settings.localModel });
+    const variants = extractVariants(raw);
+    if (variants.length) return variants;
+    throw new Error("The local model returned an unexpected response format. Please try again.");
+  }
+  if (!settings.apiKey) throw new Error("Add an API key in the extension settings.");
   const response = await fetch(settings.apiUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.apiKey}` },
@@ -63,6 +89,62 @@ async function rewrite(text, instruction) {
   const variants = extractVariants(raw);
   if (variants.length) return variants;
   throw new Error("The API returned an unexpected response format. Please try again.");
+}
+
+async function rewriteLocally(mode, payload) {
+  await ensureLocalEngine();
+  const id = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingLocalRequests.delete(id);
+      reject(new Error("The local model did not respond in time. It may still be downloading."));
+    }, 10 * 60 * 1000);
+    pendingLocalRequests.set(id, {
+      resolve: (raw) => { clearTimeout(timer); resolve(raw); },
+      reject: (error) => { clearTimeout(timer); reject(error); },
+    });
+    localPort.postMessage({ type: "LOCAL_REWRITE", id, mode, ...payload });
+  });
+}
+
+async function ensureLocalEngine() {
+  if (localPort) return;
+  if (!chrome.offscreen) {
+    throw new Error("Local AI modes are currently available in Chrome only. Use Cloud API in this browser.");
+  }
+  if (!engineCreation) {
+    engineCreation = (async () => {
+      const hasDocument = await hasLocalEngineDocument();
+      if (!hasDocument) {
+        await chrome.offscreen.createDocument({
+          url: "local-engine.html",
+          reasons: ["WORKERS"],
+          justification: "Run private on-device text rewriting.",
+        }).catch((error) => {
+          if (!/already exists/i.test(error.message)) throw error;
+        });
+      }
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Could not start the local AI engine.")), 10_000);
+        const check = () => {
+          if (localPort) { clearTimeout(timer); resolve(); }
+          else setTimeout(check, 50);
+        };
+        check();
+      });
+    })().finally(() => { engineCreation = undefined; });
+  }
+  await engineCreation;
+}
+
+async function hasLocalEngineDocument() {
+  if (chrome.offscreen.hasDocument) return chrome.offscreen.hasDocument();
+  if (!chrome.runtime.getContexts) return false;
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: ["OFFSCREEN_DOCUMENT"],
+    documentUrls: [chrome.runtime.getURL("local-engine.html")],
+  });
+  return contexts.length > 0;
 }
 
 function extractVariants(raw) {

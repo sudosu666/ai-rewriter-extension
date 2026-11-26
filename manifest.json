@@ -4,6 +4,11 @@
   "version": "1.0.0",
   "description": "Rewrites selected text using an OpenAI-compatible API.",
   "permissions": ["storage", "contextMenus", "activeTab"],
+  "host_permissions": [
+    "https://huggingface.co/*",
+    "https://*.huggingface.co/*",
+    "https://raw.githubusercontent.com/*"
+  ],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js",
@@ -21,5 +26,11 @@
       "js": ["content.js"],
       "css": ["rewrite.css"]
     }
-  ]
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ai-rewriter@local",
+      "data_collection_permissions": { "required": ["websiteContent"] }
+    }
+  }
 }

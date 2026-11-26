@@ -1,0 +1,10 @@
+build/**
+dist/**
+node_modules/**
+scripts/**
+package.json
+package-lock.json
+vite.config.js
+manifest.chrome.json
+local-engine.html
+local-engine.js
