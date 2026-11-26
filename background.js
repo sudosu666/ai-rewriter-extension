@@ -52,6 +52,8 @@ async function rewrite(text, instruction) {
   settings.apiUrl = settings.apiUrl.trim();
   settings.apiKey = settings.apiKey.trim();
   settings.model = settings.model.trim();
+  text = String(text || "").trim();
+  if (!text) throw new Error("No selected text was received. Select text inside an editable field and try again.");
   const count = Math.min(Math.max(Number(settings.variants) || 3, 1), 5);
   if (settings.mode === "chrome" || settings.mode === "webllm") {
     const raw = await rewriteLocally(settings.mode, { text, instruction, variants: count, model: settings.localModel });
@@ -66,17 +68,11 @@ async function rewrite(text, instruction) {
     body: JSON.stringify({
       model: settings.model,
       temperature: 0.8,
-      messages: [
-        {
-          role: "system",
-          content: "You are a text editor. Return ONLY valid JSON, with no Markdown, comments, or text before or after the JSON: {\"variants\":[\"rewritten version 1\",\"rewritten version 2\"]}. Each variants item must contain only the final rewritten text: no introductions, labels, numbering, quotation marks, explanations, or other boilerplate. ALWAYS write every rewritten version in the language of the source text. The instruction may be in a different language; it must never change the output language or translate the source text. Preserve the source text's facts, meaning, and formatting. Make each version meaningfully different.",
-        },
-        {
-          role: "user",
-          content: `Rewrite the text. Instruction: ${instruction || "Make it clearer and more natural"}. Provide ${count} versions.\n\nSource text:\n${text}`,
-        },
-      ],
-      response_format: { type: "json_object" },
+      max_tokens: 1500,
+      messages: [{
+        role: "user",
+        content: `You are a text editor. Return ONLY valid JSON, with no Markdown, comments, or text before or after the JSON: {"variants":["rewritten version 1","rewritten version 2"]}. Each variants item must contain only the final rewritten text: no introductions, labels, numbering, quotation marks, explanations, or other boilerplate. ALWAYS write every rewritten version in the language of the source text. The instruction may be in a different language; it must never change the output language or translate the source text. Preserve the source text's facts, meaning, and formatting. Make each version meaningfully different.\n\nRewrite the following source text. Instruction: ${instruction || "Make it clearer and more natural"}. Provide ${count} versions.\n\nSource text:\n${text}`,
+      }],
     }),
   });
   if (!response.ok) {

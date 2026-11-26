@@ -35,8 +35,18 @@ document.addEventListener("contextmenu", (event) => {
 }, true);
 
 chrome.runtime.onMessage.addListener((message) => {
-  if (message.type === "OPEN_REWRITE") openDialog(message.text);
+  if (message.type === "OPEN_REWRITE") openDialog(getSelectedText() || message.text);
 });
+
+function getSelectedText() {
+  if (activeEditable instanceof HTMLInputElement || activeEditable instanceof HTMLTextAreaElement) {
+    const start = savedInputSelection?.start ?? activeEditable.selectionStart ?? 0;
+    const end = savedInputSelection?.end ?? activeEditable.selectionEnd ?? start;
+    return activeEditable.value.slice(start, end);
+  }
+  if (savedRange) return savedRange.toString();
+  return window.getSelection()?.toString() || "";
+}
 
 function openDialog(selectedText) {
   if (!selectedText.trim()) return;
