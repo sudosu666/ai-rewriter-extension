@@ -58,11 +58,63 @@ async function rewrite(text, instruction) {
     throw new Error(`API error (${response.status}): ${body.slice(0, 250)}`);
   }
   const data = await response.json();
+  await recordUsage(data.usage, settings);
   const raw = data.choices?.[0]?.message?.content;
   if (!raw) throw new Error("The API returned an empty response.");
   const variants = extractVariants(raw);
   if (variants.length) return variants;
   throw new Error("The API returned an unexpected response format. Please try again.");
+}
+
+function usageKey(provider, model) {
+  return `${provider}\u0000${model}`;
+}
+
+function providerName(apiUrl) {
+  try { return new URL(apiUrl).origin; } catch { return apiUrl; }
+}
+
+async function recordUsage(usage, settings) {
+  if (!usage || typeof usage !== "object") return;
+  const inputTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? 0) || 0;
+  const outputTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || 0;
+  const totalTokens = Number(usage.total_tokens) || inputTokens + outputTokens;
+  const apiCost = Number(usage.cost);
+  const provider = providerName(settings.apiUrl);
+  const model = settings.model || "Unknown model";
+  const key = usageKey(provider, model);
+  const { apiUsageStats = {}, pricing = {}, pricingByModel = {} } = await chrome.storage.local.get({
+    apiUsageStats: {},
+    pricing: { inputPerMillion: 0, outputPerMillion: 0 },
+    pricingByModel: {},
+  });
+  const currentPricing = pricingByModel[key] || pricing;
+  const calculatedCost = (inputTokens * (Number(currentPricing.inputPerMillion) || 0) + outputTokens * (Number(currentPricing.outputPerMillion) || 0)) / 1_000_000;
+  const cost = Number.isFinite(apiCost) && apiCost >= 0 ? apiCost : calculatedCost;
+  const previous = apiUsageStats.byModel?.[key] || {};
+  await chrome.storage.local.set({
+    apiUsageStats: {
+      requests: (Number(apiUsageStats.requests) || 0) + 1,
+      inputTokens: (Number(apiUsageStats.inputTokens) || 0) + inputTokens,
+      outputTokens: (Number(apiUsageStats.outputTokens) || 0) + outputTokens,
+      totalTokens: (Number(apiUsageStats.totalTokens) || 0) + totalTokens,
+      cost: (Number(apiUsageStats.cost) || 0) + cost,
+      startedAt: apiUsageStats.startedAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      byModel: {
+        ...(apiUsageStats.byModel || {}),
+        [key]: {
+          provider,
+          model,
+          requests: (Number(previous.requests) || 0) + 1,
+          inputTokens: (Number(previous.inputTokens) || 0) + inputTokens,
+          outputTokens: (Number(previous.outputTokens) || 0) + outputTokens,
+          totalTokens: (Number(previous.totalTokens) || 0) + totalTokens,
+          cost: (Number(previous.cost) || 0) + cost,
+        },
+      },
+    },
+  });
 }
 
 function extractVariants(raw) {

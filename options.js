@@ -4,6 +4,82 @@ chrome.storage.local.get(defaults).then((settings) => Object.entries(settings).f
 const templateForm = document.querySelector("#template-form");
 const templateList = document.querySelector("#template-list");
 const templateStatus = document.querySelector("#template-status");
+const pricingForm = document.querySelector("#pricing-form");
+const pricingStatus = document.querySelector("#pricing-status");
+const numberFormatter = new Intl.NumberFormat(undefined);
+
+function formatCost(value) {
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(Number(value) || 0);
+}
+
+function providerName(apiUrl) {
+  try { return new URL(apiUrl).origin; } catch { return apiUrl; }
+}
+
+function usageKey(provider, model) {
+  return `${provider}\u0000${model}`;
+}
+
+async function renderUsage() {
+  const { apiUsageStats = {}, pricing = {}, pricingByModel = {}, apiUrl, model } = await chrome.storage.local.get({
+    apiUsageStats: {},
+    pricing: { inputPerMillion: 0, outputPerMillion: 0 },
+    pricingByModel: {},
+    apiUrl: defaults.apiUrl,
+    model: defaults.model,
+  });
+  document.querySelector("#usage-cost").textContent = formatCost(apiUsageStats.cost);
+  document.querySelector("#usage-requests").textContent = numberFormatter.format(Number(apiUsageStats.requests) || 0);
+  document.querySelector("#usage-input-tokens").textContent = numberFormatter.format(Number(apiUsageStats.inputTokens) || 0);
+  document.querySelector("#usage-output-tokens").textContent = numberFormatter.format(Number(apiUsageStats.outputTokens) || 0);
+  const provider = providerName(apiUrl);
+  const key = usageKey(provider, model);
+  const currentPricing = pricingByModel[key] || pricing;
+  document.querySelector("#pricing-target").textContent = `${provider} · ${model}`;
+  document.querySelector("#input-per-million").value = Number(currentPricing.inputPerMillion) || 0;
+  document.querySelector("#output-per-million").value = Number(currentPricing.outputPerMillion) || 0;
+  const table = document.querySelector("#usage-by-model");
+  const entries = Object.values(apiUsageStats.byModel || {}).sort((a, b) => (Number(b.cost) || 0) - (Number(a.cost) || 0));
+  table.replaceChildren(...entries.map((entry) => {
+    const row = document.createElement("tr");
+    for (const value of [entry.provider, entry.model, numberFormatter.format(Number(entry.requests) || 0), numberFormatter.format(Number(entry.totalTokens) || 0), formatCost(entry.cost)]) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    return row;
+  }));
+  if (!entries.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 5;
+    cell.textContent = "No requests recorded yet.";
+    row.append(cell);
+    table.append(row);
+  }
+}
+
+renderUsage();
+
+pricingForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const inputPerMillion = Number(document.querySelector("#input-per-million").value);
+  const outputPerMillion = Number(document.querySelector("#output-per-million").value);
+  if (!Number.isFinite(inputPerMillion) || !Number.isFinite(outputPerMillion) || inputPerMillion < 0 || outputPerMillion < 0) {
+    pricingStatus.textContent = "Enter prices of zero or more.";
+    return;
+  }
+  const { apiUrl, model, pricingByModel = {} } = await chrome.storage.local.get({ apiUrl: defaults.apiUrl, model: defaults.model, pricingByModel: {} });
+  const key = usageKey(providerName(apiUrl), model);
+  await chrome.storage.local.set({ pricingByModel: { ...pricingByModel, [key]: { inputPerMillion, outputPerMillion } } });
+  pricingStatus.textContent = "Pricing saved";
+  setTimeout(() => { pricingStatus.textContent = ""; }, 1800);
+});
+
+document.querySelector("#reset-usage").addEventListener("click", async () => {
+  await chrome.storage.local.set({ apiUsageStats: {} });
+  renderUsage();
+});
 
 async function renderTemplates() {
   const { instructionTemplates = [] } = await chrome.storage.local.get({ instructionTemplates: [] });
@@ -71,6 +147,7 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   await chrome.storage.local.set(settings);
+  renderUsage();
   document.querySelector("#status").textContent = "Saved";
   setTimeout(() => document.querySelector("#status").textContent = "", 1800);
 });
