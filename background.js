@@ -1,18 +1,3 @@
-const MENU_ID = "ai-rewrite-selection";
-
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
-    id: MENU_ID,
-    title: "Rewrite with AI",
-    contexts: ["editable"],
-  });
-});
-
-chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== MENU_ID || !tab?.id) return;
-  chrome.tabs.sendMessage(tab.id, { type: "OPEN_REWRITE", text: info.selectionText || "" });
-});
-
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type !== "REWRITE") return;
   rewrite(message.text, message.instruction)
