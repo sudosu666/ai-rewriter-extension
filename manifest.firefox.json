@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Rewriter",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "Rewrites selected text using an OpenAI-compatible API.",
   "permissions": ["storage", "activeTab", "contextMenus"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
