@@ -1,6 +1,27 @@
+/**
+ * Extension toolbar popup controller:
+ * - Triggers rewriting for the active tab's selection.
+ * - Opens settings (in a new tab on Android or focuses an existing settings tab).
+ */
+
 const settingsButton = document.querySelector("#settings");
+const metaEl = document.querySelector("#meta");
 const settingsUrl = chrome.runtime.getURL("options.html");
-if (/Android/i.test(navigator.userAgent)) settingsButton.textContent = "Open settings (new tab)";
+
+if (/Android/i.test(navigator.userAgent)) {
+  settingsButton.textContent = "Open settings (new tab)";
+}
+
+chrome.storage.local
+  .get({ apiUrl: DEFAULT_SETTINGS.apiUrl, model: DEFAULT_SETTINGS.model, apiKey: "" })
+  .then((settings) => {
+    const host = providerName(settings.apiUrl);
+    metaEl.textContent = settings.apiKey
+      ? `Active: ${settings.model} (${host})`
+      : "No API key configured yet — open settings to set up.";
+  })
+  .catch(() => {});
+
 settingsButton.onclick = async () => {
   settingsButton.disabled = true;
   document.querySelector("#status").textContent = "Opening settings…";
@@ -17,6 +38,7 @@ settingsButton.onclick = async () => {
   }
   window.close();
 };
+
 document.querySelector("#rewrite-selection").onclick = async () => {
   const status = document.querySelector("#status");
   try {

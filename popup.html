@@ -1,1 +1,20 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="popup.css"></head><body><main><h1>AI Rewriter</h1><p>Select text on the page and press the Rewrite button that appears beside it.</p><button id="rewrite-selection">Rewrite selected text</button><button id="settings" class="secondary">Open settings</button><p id="status" role="status"></p></main><script src="popup.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI Rewriter</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <h1>AI Rewriter</h1>
+    <p>Select text and press <strong>Rewrite</strong>, use the right-click menu, or press <code>Alt+Shift+R</code>.</p>
+    <button id="rewrite-selection" type="button">Rewrite selected text</button>
+    <button id="settings" class="secondary" type="button">Open settings</button>
+    <p id="meta" class="meta"></p>
+    <p id="status" role="status"></p>
+  </main>
+  <script src="defaults.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

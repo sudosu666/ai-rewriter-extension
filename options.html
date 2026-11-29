@@ -1,4 +1,123 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="options.css"></head><body><main><h1>AI Rewriter settings</h1><form id="settings-form"><label>API endpoint<input id="apiUrl" name="apiUrl" type="url" required placeholder="https://api.openai.com/v1/chat/completions"></label><label>API key<input id="apiKey" name="apiKey" type="password" required autocomplete="off" placeholder="sk-…"></label><label>Model<input id="model" name="model" required placeholder="gpt-4.1-mini"></label><label>Number of versions<select id="variants" name="variants"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label><p class="hint">The key is stored locally in your browser profile and sent only to the specified endpoint.</p><button>Save</button><span id="status" role="status"></span></form>
-<section class="templates-section"><h2>Instruction templates</h2><p class="hint">Add reusable instructions to choose from when rewriting text.</p><form id="template-form"><label>Template name<input id="template-name" required maxlength="60" placeholder="For example: Friendly"></label><label>Instruction<textarea id="template-instruction" required maxlength="500" rows="3" placeholder="Rewrite in a warm, friendly tone"></textarea></label><button>Add template</button></form><ul id="template-list" aria-live="polite"></ul><span id="template-status" role="status"></span></section>
-<section class="usage-section"><h2>API usage</h2><p class="hint">Statistics are kept in this browser profile, starting from the first request after this update.</p><dl id="usage-stats" class="usage-stats"><div><dt>Spent</dt><dd id="usage-cost">$0.00</dd></div><div><dt>Requests</dt><dd id="usage-requests">0</dd></div><div><dt>Input tokens</dt><dd id="usage-input-tokens">0</dd></div><div><dt>Output tokens</dt><dd id="usage-output-tokens">0</dd></div></dl><h3>By provider and model</h3><div class="usage-table-wrap"><table class="usage-table"><thead><tr><th>Provider</th><th>Model</th><th>Requests</th><th>Tokens</th><th>Spent</th></tr></thead><tbody id="usage-by-model"></tbody></table></div><form id="pricing-form" class="pricing-form"><h3>Pricing for current provider and model</h3><p id="pricing-target" class="hint"></p><p class="hint">Enter your provider's USD price per 1 million tokens. This is used when the API does not return the cost itself.</p><label>Input tokens, USD / 1M<input id="input-per-million" type="number" min="0" step="0.000001" inputmode="decimal" value="0"></label><label>Output tokens, USD / 1M<input id="output-per-million" type="number" min="0" step="0.000001" inputmode="decimal" value="0"></label><button>Save pricing</button><span id="pricing-status" role="status"></span></form><button id="reset-usage" class="secondary-button" type="button">Reset statistics</button></section>
-</main><script src="options.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI Rewriter settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>AI Rewriter settings</h1>
+    <form id="settings-form">
+      <label>Provider preset
+        <select id="provider-preset"></select>
+      </label>
+      <label>API endpoint
+        <input id="apiUrl" name="apiUrl" type="url" required placeholder="https://api.openai.com/v1/chat/completions">
+      </label>
+      <label>API key
+        <input id="apiKey" name="apiKey" type="password" autocomplete="off" placeholder="sk-… (optional for local endpoints)">
+      </label>
+      <label>Model
+        <input id="model" name="model" list="model-suggestions" required placeholder="gpt-4.1-mini">
+        <datalist id="model-suggestions"></datalist>
+      </label>
+      <div class="two-col">
+        <label>Number of versions
+          <select id="variants" name="variants">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+        </label>
+        <label>Creativity (temperature, 0–2)
+          <input id="temperature" name="temperature" type="number" min="0" max="2" step="0.1" value="0.7">
+        </label>
+      </div>
+      <label>Floating Rewrite button
+        <select id="floatingButtonMode" name="floatingButtonMode">
+          <option value="always">Always on editable selection</option>
+          <option value="touch">Touch devices only</option>
+          <option value="off">Off (use shortcut, context menu, or popup)</option>
+        </select>
+      </label>
+      <p class="hint">The key is stored locally in your browser profile and sent only to the specified endpoint. Keyboard shortcut: <code>Alt+Shift+R</code> (customizable in your browser's extension shortcuts).</p>
+      <div class="form-actions">
+        <button type="submit">Save</button>
+        <button id="test-connection" class="secondary-button" type="button">Test connection</button>
+        <span id="status" role="status"></span>
+      </div>
+    </form>
+
+    <section class="templates-section">
+      <h2>Instruction templates</h2>
+      <p class="hint">Shown as quick-action chips in the rewrite dialog and in the right-click context menu.</p>
+      <form id="template-form">
+        <label>Template name
+          <input id="template-name" required maxlength="60" placeholder="For example: Friendly">
+        </label>
+        <label>Instruction
+          <textarea id="template-instruction" required maxlength="500" rows="3" placeholder="Rewrite in a warm, friendly tone"></textarea>
+        </label>
+        <label>Temperature override (optional, 0–2)
+          <input id="template-temperature" type="number" min="0" max="2" step="0.1" placeholder="Use default">
+        </label>
+        <div class="form-actions">
+          <button id="template-submit" type="submit">Add template</button>
+          <button id="template-cancel" class="secondary-button" type="button" hidden>Cancel</button>
+          <button id="restore-templates" class="secondary-button" type="button">Restore defaults</button>
+        </div>
+      </form>
+      <ul id="template-list" aria-live="polite"></ul>
+      <span id="template-status" role="status"></span>
+    </section>
+
+    <section class="usage-section">
+      <h2>API usage</h2>
+      <p class="hint">Statistics are kept in this browser profile, starting from the first request after this update.</p>
+      <dl id="usage-stats" class="usage-stats">
+        <div><dt>Spent</dt><dd id="usage-cost">$0.00</dd></div>
+        <div><dt>Requests</dt><dd id="usage-requests">0</dd></div>
+        <div><dt>Input tokens</dt><dd id="usage-input-tokens">0</dd></div>
+        <div><dt>Output tokens</dt><dd id="usage-output-tokens">0</dd></div>
+      </dl>
+
+      <h3>By provider and model</h3>
+      <div class="usage-table-wrap">
+        <table class="usage-table">
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Model</th>
+              <th>Requests</th>
+              <th>Tokens</th>
+              <th>Spent</th>
+            </tr>
+          </thead>
+          <tbody id="usage-by-model"></tbody>
+        </table>
+      </div>
+
+      <form id="pricing-form" class="pricing-form">
+        <h3>Pricing for current provider and model</h3>
+        <p id="pricing-target" class="hint"></p>
+        <p class="hint">Enter your provider's USD price per 1 million tokens. This is used when the API does not return the cost itself.</p>
+        <label>Input tokens, USD / 1M
+          <input id="input-per-million" type="number" min="0" step="0.000001" inputmode="decimal" value="0">
+        </label>
+        <label>Output tokens, USD / 1M
+          <input id="output-per-million" type="number" min="0" step="0.000001" inputmode="decimal" value="0">
+        </label>
+        <button type="submit">Save pricing</button>
+        <span id="pricing-status" role="status"></span>
+      </form>
+
+      <button id="reset-usage" class="secondary-button" type="button">Reset statistics</button>
+    </section>
+  </main>
+  <script src="defaults.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
