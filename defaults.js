@@ -1,17 +1,36 @@
 /**
  * Shared defaults, provider presets, and helper functions used across background,
- * options, popup, and content scripts.
+ * options, popup, content, and local-engine scripts.
  */
 
 const DEFAULT_INSTRUCTION = "Make it clearer and more natural";
 
 const DEFAULT_SETTINGS = {
+  mode: "cloud",
   apiUrl: "https://api.openai.com/v1/chat/completions",
   apiKey: "",
   model: "gpt-4.1-mini",
   variants: 3,
   temperature: 0.7,
+  chromeOutputLanguage: "auto",
   floatingButtonMode: "always",
+};
+
+const CHROME_SUPPORTED_LANGUAGES = ["en", "de", "es", "fr", "ja"];
+
+const LANGUAGE_LABELS = {
+  en: "English",
+  de: "German",
+  es: "Spanish",
+  fr: "French",
+  ja: "Japanese",
+  ru: "Russian",
+  uk: "Ukrainian",
+  zh: "Chinese",
+  ar: "Arabic",
+  ko: "Korean",
+  el: "Greek",
+  hi: "Hindi",
 };
 
 const PROVIDER_PRESETS = [
@@ -113,4 +132,13 @@ function clampTemperature(value, fallback = DEFAULT_SETTINGS.temperature) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return fallback;
   return Math.min(2, Math.max(0, Math.round(numeric * 10) / 10));
+}
+
+function getChromeModelOptions(outputLanguage = "en") {
+  const targetLang = CHROME_SUPPORTED_LANGUAGES.includes(outputLanguage) ? outputLanguage : "en";
+  const inputLanguages = targetLang === "en" ? ["en"] : ["en", targetLang];
+  return {
+    expectedInputs: [{ type: "text", languages: inputLanguages }],
+    expectedOutputs: [{ type: "text", languages: [targetLang] }],
+  };
 }

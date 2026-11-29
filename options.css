@@ -50,6 +50,7 @@ code {
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 12px;
+  word-break: break-all;
 }
 
 .hint {
@@ -95,6 +96,62 @@ button:disabled {
   color: #b91c1c;
 }
 
+/* Chrome AI info box */
+.info-box {
+  background: #fef3c7;
+  border: 1px solid #fbbf24;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.info-box strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 8px;
+  color: #92400e;
+}
+
+.info-box p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: #78350f;
+  line-height: 1.5;
+}
+
+.info-box p:last-child {
+  margin-bottom: 0;
+}
+
+.chrome-model-section {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 16px;
+}
+
+.chrome-model-section h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+#chrome-progress {
+  width: 100%;
+  height: 6px;
+  margin: 8px 0;
+  border-radius: 999px;
+  appearance: none;
+}
+
+#chrome-progress::-webkit-progress-bar {
+  background: #e2e8f0;
+  border-radius: 999px;
+}
+
+#chrome-progress::-webkit-progress-value {
+  background: #2563eb;
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+/* Sections */
 .templates-section,
 .usage-section {
   border-top: 1px solid #e2e8f0;

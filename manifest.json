@@ -3,7 +3,7 @@
   "name": "AI Rewriter",
   "version": "1.0.3",
   "description": "Rewrites selected text using an OpenAI-compatible API.",
-  "permissions": ["storage", "activeTab", "contextMenus"],
+  "permissions": ["storage", "activeTab", "contextMenus", "offscreen"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js"

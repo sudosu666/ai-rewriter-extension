@@ -9,33 +9,95 @@
   <main>
     <h1>AI Rewriter settings</h1>
     <form id="settings-form">
-      <label>Provider preset
-        <select id="provider-preset"></select>
+
+      <!-- Mode selector -->
+      <label>AI mode
+        <select id="mode" name="mode">
+          <option value="cloud">☁️ Cloud / Local Server API</option>
+          <option value="chrome">🧠 Chrome Built-in AI (on-device, private)</option>
+        </select>
       </label>
-      <label>API endpoint
-        <input id="apiUrl" name="apiUrl" type="url" required placeholder="https://api.openai.com/v1/chat/completions">
-      </label>
-      <label>API key
-        <input id="apiKey" name="apiKey" type="password" autocomplete="off" placeholder="sk-… (optional for local endpoints)">
-      </label>
-      <label>Model
-        <input id="model" name="model" list="model-suggestions" required placeholder="gpt-4.1-mini">
-        <datalist id="model-suggestions"></datalist>
-      </label>
-      <div class="two-col">
-        <label>Number of versions
-          <select id="variants" name="variants">
-            <option value="1">1</option>
-            <option value="2">2</option>
-            <option value="3">3</option>
-            <option value="4">4</option>
-            <option value="5">5</option>
+
+      <!-- Cloud / local-server settings -->
+      <div id="cloud-settings">
+        <label>Provider preset
+          <select id="provider-preset"></select>
+        </label>
+        <label>API endpoint
+          <input id="apiUrl" name="apiUrl" type="url" required placeholder="https://api.openai.com/v1/chat/completions">
+        </label>
+        <label>API key
+          <input id="apiKey" name="apiKey" type="password" autocomplete="off" placeholder="sk-… (optional for local endpoints)">
+        </label>
+        <label>Model
+          <input id="model" name="model" list="model-suggestions" required placeholder="gpt-4.1-mini">
+          <datalist id="model-suggestions"></datalist>
+        </label>
+        <div class="two-col">
+          <label>Number of versions
+            <select id="variants" name="variants">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <label>Creativity (temperature, 0–2)
+            <input id="temperature" name="temperature" type="number" min="0" max="2" step="0.1" value="0.7">
+          </label>
+        </div>
+        <p class="hint">The key is stored locally in your browser profile and sent only to the specified endpoint. Keyboard shortcut: <code>Alt+Shift+R</code>.</p>
+      </div>
+
+      <!-- Chrome built-in AI settings -->
+      <div id="chrome-settings" hidden>
+        <div class="info-box">
+          <strong>🌐 Language limitations</strong>
+          <p>Chrome's on-device Gemini Nano model currently supports only <strong>English, German, Spanish, French, and Japanese</strong>. Attempting to rewrite text in other languages (e.g. Russian, Ukrainian, Chinese) will produce an error — use Cloud / Local Server API for those.</p>
+          <p>The language detector runs automatically; for best results keep <em>Output language</em> on <strong>Auto</strong>.</p>
+        </div>
+
+        <label>Output language
+          <select id="chromeOutputLanguage" name="chromeOutputLanguage">
+            <option value="auto">Auto-detect from source text</option>
+            <option value="en">English</option>
+            <option value="de">German</option>
+            <option value="es">Spanish</option>
+            <option value="fr">French</option>
+            <option value="ja">Japanese</option>
           </select>
         </label>
-        <label>Creativity (temperature, 0–2)
-          <input id="temperature" name="temperature" type="number" min="0" max="2" step="0.1" value="0.7">
-        </label>
+
+        <div class="two-col">
+          <label>Number of versions
+            <select id="chrome-variants" name="chrome-variants">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+        </div>
+
+        <section class="chrome-model-section" aria-label="Chrome model management">
+          <h3>On-device model status</h3>
+          <p id="chrome-model-status" class="hint" role="status" aria-live="polite">Checking…</p>
+          <progress id="chrome-progress" max="1" value="0" hidden></progress>
+          <div class="form-actions">
+            <button id="download-chrome-model" type="button" disabled>Download model</button>
+            <button id="check-chrome-model" type="button">Check status</button>
+          </div>
+          <p class="hint">Chrome downloads the model once and caches it on your device. No data leaves your device during rewriting. Requires a supported GPU and ~1.5–3 GB of free disk space.</p>
+          <p class="hint"><strong>Requirements:</strong> Chrome 127+ (desktop) with on-device AI flags enabled:
+            <br>→ <code>chrome://flags/#prompt-api-for-gemini-nano</code> → Enabled
+            <br>→ <code>chrome://flags/#optimization-guide-on-device-model</code> → Enabled BypassPerfRequirement
+            <br>→ Restart Chrome, then click "Download model".
+          </p>
+        </section>
       </div>
+
       <label>Floating Rewrite button
         <select id="floatingButtonMode" name="floatingButtonMode">
           <option value="always">Always on editable selection</option>
@@ -43,7 +105,7 @@
           <option value="off">Off (use shortcut, context menu, or popup)</option>
         </select>
       </label>
-      <p class="hint">The key is stored locally in your browser profile and sent only to the specified endpoint. Keyboard shortcut: <code>Alt+Shift+R</code> (customizable in your browser's extension shortcuts).</p>
+
       <div class="form-actions">
         <button type="submit">Save</button>
         <button id="test-connection" class="secondary-button" type="button">Test connection</button>
@@ -76,34 +138,28 @@
 
     <section class="usage-section">
       <h2>API usage</h2>
-      <p class="hint">Statistics are kept in this browser profile, starting from the first request after this update.</p>
+      <p class="hint">Statistics are kept in this browser profile, starting from the first request after this update. Chrome Built-in AI requests are not tracked here.</p>
       <dl id="usage-stats" class="usage-stats">
         <div><dt>Spent</dt><dd id="usage-cost">$0.00</dd></div>
         <div><dt>Requests</dt><dd id="usage-requests">0</dd></div>
         <div><dt>Input tokens</dt><dd id="usage-input-tokens">0</dd></div>
         <div><dt>Output tokens</dt><dd id="usage-output-tokens">0</dd></div>
       </dl>
-
       <h3>By provider and model</h3>
       <div class="usage-table-wrap">
         <table class="usage-table">
           <thead>
             <tr>
-              <th>Provider</th>
-              <th>Model</th>
-              <th>Requests</th>
-              <th>Tokens</th>
-              <th>Spent</th>
+              <th>Provider</th><th>Model</th><th>Requests</th><th>Tokens</th><th>Spent</th>
             </tr>
           </thead>
           <tbody id="usage-by-model"></tbody>
         </table>
       </div>
-
       <form id="pricing-form" class="pricing-form">
         <h3>Pricing for current provider and model</h3>
         <p id="pricing-target" class="hint"></p>
-        <p class="hint">Enter your provider's USD price per 1 million tokens. This is used when the API does not return the cost itself.</p>
+        <p class="hint">Enter your provider's USD price per 1 million tokens.</p>
         <label>Input tokens, USD / 1M
           <input id="input-per-million" type="number" min="0" step="0.000001" inputmode="decimal" value="0">
         </label>
@@ -113,7 +169,6 @@
         <button type="submit">Save pricing</button>
         <span id="pricing-status" role="status"></span>
       </form>
-
       <button id="reset-usage" class="secondary-button" type="button">Reset statistics</button>
     </section>
   </main>

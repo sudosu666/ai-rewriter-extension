@@ -13,12 +13,16 @@ if (/Android/i.test(navigator.userAgent)) {
 }
 
 chrome.storage.local
-  .get({ apiUrl: DEFAULT_SETTINGS.apiUrl, model: DEFAULT_SETTINGS.model, apiKey: "" })
+  .get({ mode: DEFAULT_SETTINGS.mode, apiUrl: DEFAULT_SETTINGS.apiUrl, model: DEFAULT_SETTINGS.model, apiKey: "" })
   .then((settings) => {
-    const host = providerName(settings.apiUrl);
-    metaEl.textContent = settings.apiKey
-      ? `Active: ${settings.model} (${host})`
-      : "No API key configured yet — open settings to set up.";
+    if (settings.mode === "chrome") {
+      metaEl.textContent = "Active: Chrome Built-in AI (Gemini Nano, private)";
+    } else {
+      const host = providerName(settings.apiUrl);
+      metaEl.textContent = settings.apiKey
+        ? `Active: ${settings.model} (${host})`
+        : "No API key configured yet — open settings to set up.";
+    }
   })
   .catch(() => {});
 

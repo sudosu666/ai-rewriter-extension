@@ -1,6 +1,6 @@
 # AI Rewriter — Browser Extension
 
-Rewrites selected text using any OpenAI-compatible API (cloud or local). Works inside `textarea`, `input`, and `contenteditable` fields — including open Shadow DOM components and iframes — while preserving browser undo where supported, and also works on read-only selections across any webpage with one-click copy.
+Rewrites selected text using any OpenAI-compatible API (cloud or local) **or Chrome's built-in Gemini Nano** (no API key, no network, fully private). Works inside `textarea`, `input`, and `contenteditable` fields — including open Shadow DOM components and iframes — while preserving browser undo where supported, and also works on read-only selections across any webpage with one-click copy.
 
 ## Features
 
@@ -9,6 +9,12 @@ Rewrites selected text using any OpenAI-compatible API (cloud or local). Works i
   - Local endpoints (`localhost`, `127.0.0.1`, `::1`, `*.local`) work without an API key.
   - **Test connection** button checks reachability and credentials (via `/models` with a minimal completions fallback) and populates model autocomplete suggestions.
   - Automatic fallback when a provider rejects `response_format: { type: "json_object" }` or returns plain text.
+- **Chrome Built-in AI (Gemini Nano)** *(Chrome 127+ only)*:
+  - Runs entirely inside the browser with **no API key, no server, no data leaving your device**.
+  - Switch mode in **Settings → AI Mode → Chrome Built-in AI**.
+  - Language limitation: output supported in **English, German, Spanish, French, Japanese only** — Russian, Ukrainian, and other languages are not yet supported by the on-device model.
+  - Requires two Chrome flags to be enabled (see [Setup](#chrome-built-in-ai-setup) below) and ~1.5–3 GB of free disk space for the model download.
+  - Use **Check model status** / **Download model** buttons in Settings to monitor or trigger the download; a progress bar shows download progress.
 - **Multiple launch options**:
   - **Floating `Rewrite` button** beside editable text selections (configurable: *Always*, *Touch devices only*, or *Off*).
   - **Keyboard shortcut**: `Alt+Shift+R` (customizable in `chrome://extensions/shortcuts` or Firefox's Manage Extension Shortcuts).
@@ -33,12 +39,26 @@ Rewrites selected text using any OpenAI-compatible API (cloud or local). Works i
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select this repository folder.
-4. Open the extension **Settings** (via the toolbar popup or extension details) and configure:
-   - **Provider preset** and **API endpoint** (`.../v1/chat/completions`)
-   - **API key** (optional for local endpoints such as Ollama or LM Studio)
-   - **Model** and **Creativity (temperature, 0–2)**
-   - **Number of versions** (`1`–`5`) and **Floating Rewrite button** mode
-5. Click **Test connection** or **Save** — the browser requests host permission only for the selected API origin.
+4. Open the extension **Settings** (via the toolbar popup or extension details) and configure your mode:
+   - **Cloud / Local-server mode**: set Provider preset, API endpoint, API key, Model, temperature, variants count.
+   - **Chrome Built-in AI mode**: see section below.
+5. Click **Test connection** or **Save**.
+
+## Chrome Built-in AI Setup
+
+> ⚠️ Chrome Built-in AI output is currently limited to **English, German, Spanish, French, Japanese**. Russian, Ukrainian, and other languages are not supported by the on-device model yet.
+
+1. Open Chrome 127 or newer.
+2. Enable the following flags (paste in the address bar and set to **Enabled**):
+   - `chrome://flags/#optimization-guide-on-device-model` → **Enabled BypassPerfRequirement**
+   - `chrome://flags/#prompt-api-for-gemini-nano` → **Enabled**
+3. Restart Chrome.
+4. Open the extension **Settings**, select **Chrome Built-in AI** as the AI Mode.
+5. Click **Check model status**. If it shows *Not available*, click **Download model** (Chrome begins the download in the background — requires ~1.5–3 GB disk space).
+6. Wait for the status to show *Ready* (may take several minutes depending on your connection).
+7. Choose output language and number of variants, then **Save**.
+
+**Architecture note**: The on-device model runs in a Chrome [Offscreen Document](https://developer.chrome.com/docs/extensions/reference/api/offscreen) (`local-engine.html`) so the `LanguageModel` API — unavailable in service workers — has access to a stable document context. Status messages stream back to the content script dialog in real time.
 
 ## Usage
 
@@ -66,17 +86,18 @@ Rewrites selected text using any OpenAI-compatible API (cloud or local). Works i
 | File | Responsibility |
 | --- | --- |
 | `manifest.json` / `manifest.firefox.json` | MV3 extension manifests for Chromium and Firefox (`all_frames: true`) |
-| `defaults.js` | Shared default settings, provider presets, starter templates, and helper utilities |
-| `background.js` | API requests, connection test, JSON/plain-text fallbacks, usage stats, commands, and context menus |
-| `content.js` | Deep Shadow DOM/iframe selection tracking, isolated UI, template chips, word diff, copy, and replacement |
-| `popup.html` / `popup.css` / `popup.js` | Extension toolbar popup |
-| `options.html` / `options.css` / `options.js` | Settings, provider presets, connection testing, template manager, pricing, and usage statistics |
+| `defaults.js` | Shared default settings, provider presets, starter templates, Chrome AI language list, and helper utilities |
+| `background.js` | API requests (cloud path), Chrome AI mode routing, offscreen document lifecycle, usage stats, commands, and context menus |
+| `content.js` | Deep Shadow DOM/iframe selection tracking, isolated UI, template chips, word diff, copy, and replacement; handles live status updates from Chrome AI |
+| `local-engine.html` / `local-engine.js` | Offscreen document that hosts the Chrome Built-in AI (`LanguageModel`) engine; communicates with background via port |
+| `popup.html` / `popup.css` / `popup.js` | Extension toolbar popup (shows current mode: cloud model or Chrome Built-in AI) |
+| `options.html` / `options.css` / `options.js` | Settings — mode selector, provider presets, connection testing, Chrome AI status/download, template manager, pricing, and usage statistics |
 
 ## Verification
 
 Run syntax, manifest, and helper sanity checks with Node.js:
 
 ```bash
-node --check defaults.js background.js content.js options.js popup.js
+node --check defaults.js background.js content.js options.js popup.js local-engine.js
 node -e 'JSON.parse(require("fs").readFileSync("manifest.json","utf8")); JSON.parse(require("fs").readFileSync("manifest.firefox.json","utf8"));'
 ```

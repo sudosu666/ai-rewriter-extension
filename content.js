@@ -541,6 +541,15 @@ document.addEventListener("contextmenu", (event) => {
 }, true);
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.type === "REWRITE_STATUS") {
+    // Live status update from the Chrome Built-in AI engine while generating.
+    const { requestId, status: statusText } = message;
+    if (!requestId || !dialogOverlay) return;
+    const statusEl = dialogOverlay.querySelector(".ai-status");
+    if (statusEl) statusEl.textContent = statusText;
+    return;
+  }
+
   if (message.type !== "OPEN_REWRITE_SELECTION") return;
   let snapshot = getSelectionSnapshot();
   if (!snapshot && typeof message.fallbackText === "string" && message.fallbackText.trim()) {
@@ -815,6 +824,9 @@ function openDialog(selectionSnapshot, options = {}) {
     if (isGenerating || isClosed) return;
     setBusy(true);
     status.textContent = "AI is generating versions…";
+    // requestId ties live status updates from the offscreen engine back to this dialog.
+    const requestId = crypto.randomUUID();
+    overlay.dataset.requestId = requestId;
     try {
       const instruction = instructionInput.value.trim();
       await chrome.storage.local.set({ lastInstruction: instruction || DEFAULT_INSTRUCTION });
@@ -823,6 +835,7 @@ function openDialog(selectionSnapshot, options = {}) {
         text: selectionSnapshot.text,
         instruction,
         temperature: temperatureOverride,
+        requestId,
       });
       if (isClosed) return;
       if (!result?.ok) {

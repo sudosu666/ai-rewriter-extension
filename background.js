@@ -1,8 +1,8 @@
 /**
  * Background service worker / script:
- * - Handles REWRITE and TEST_CONNECTION requests against OpenAI-compatible APIs.
- * - Supports keyless local endpoints, JSON-mode fallback, and request timeouts.
- * - Records token/cost usage, seeds starter templates, and manages hotkeys/context menus.
+ * - Routes REWRITE requests to Cloud/Local-Server API or Chrome Built-in AI (via offscreen document).
+ * - Handles TEST_CONNECTION checks, JSON-mode fallbacks, timeouts, and usage tracking.
+ * - Seeds starter templates and manages keyboard shortcuts and context menus.
  */
 
 if (typeof DEFAULT_TEMPLATES === "undefined" && typeof importScripts === "function") {
@@ -13,8 +13,14 @@ const MENU_ROOT_ID = "ai-rewrite-root";
 const MENU_CUSTOM_ID = "ai-rewrite-custom";
 const MENU_SEP_ID = "ai-rewrite-sep";
 const MENU_TEMPLATE_PREFIX = "ai-rewrite-tpl-";
+const ENGINE_PORT_NAME = "ai-rewriter-local-engine";
+const LOCAL_ENGINE_URL = "local-engine.html";
 const REQUEST_TIMEOUT_MS = 45_000;
+const LOCAL_REQUEST_TIMEOUT_MS = 120_000;
 
+const pendingLocalRequests = new Map();
+let localPort = null;
+let engineCreation = null;
 let menuRebuildQueue = Promise.resolve();
 
 async function ensureDefaultTemplates() {
@@ -100,6 +106,37 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== ENGINE_PORT_NAME) return;
+  localPort = port;
+  port.onMessage.addListener((message) => {
+    if (message.type === "LOCAL_STATUS") {
+      const request = pendingLocalRequests.get(message.id);
+      if (request?.tabId !== undefined) {
+        const sendOptions = typeof request.frameId === "number" ? { frameId: request.frameId } : undefined;
+        chrome.tabs
+          .sendMessage(
+            request.tabId,
+            { type: "REWRITE_STATUS", requestId: request.requestId, text: message.text },
+            sendOptions
+          )
+          .catch(() => {});
+      }
+      return;
+    }
+
+    const pending = pendingLocalRequests.get(message.id);
+    if (!pending) return;
+    pendingLocalRequests.delete(message.id);
+    if (message.ok) pending.resolve(message.raw);
+    else pending.reject(new Error(message.error || "Local AI failed."));
+  });
+
+  port.onDisconnect.addListener(() => {
+    if (localPort === port) localPort = null;
+  });
+});
+
 chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
   if (!tab?.id) return;
   const menuId = String(info.menuItemId || "");
@@ -145,9 +182,13 @@ chrome.commands?.onCommand.addListener(async (command) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "REWRITE") {
-    rewrite(message.text, message.instruction, message.temperature)
+    rewrite(message.text, message.instruction, message.temperature, {
+      tabId: sender.tab?.id,
+      frameId: sender.frameId,
+      requestId: message.requestId,
+    })
       .then((variants) => sendResponse({ ok: true, variants }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
@@ -263,22 +304,120 @@ async function requestCompletion(settings, payload) {
   });
 }
 
-async function rewrite(text, instruction, requestedTemperature) {
+async function hasLocalEngineDocument() {
+  if (!chrome.offscreen) return false;
+  if (chrome.offscreen.hasDocument) return chrome.offscreen.hasDocument();
+  if (!chrome.runtime.getContexts) return false;
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: ["OFFSCREEN_DOCUMENT"],
+    documentUrls: [chrome.runtime.getURL(LOCAL_ENGINE_URL)],
+  });
+  return contexts.length > 0;
+}
+
+async function ensureLocalEngine() {
+  if (localPort) return;
+  if (!chrome.offscreen) {
+    throw new Error("Chrome built-in AI is only available in Google Chrome. Switch to Cloud / Local Server API in this browser.");
+  }
+  if (!engineCreation) {
+    engineCreation = (async () => {
+      const hasDocument = await hasLocalEngineDocument();
+      if (!hasDocument) {
+        await chrome.offscreen
+          .createDocument({
+            url: LOCAL_ENGINE_URL,
+            reasons: ["WORKERS"],
+            justification: "Run private in-browser text rewriting with Chrome built-in AI.",
+          })
+          .catch((error) => {
+            if (!/already exists/i.test(error.message)) throw error;
+          });
+      }
+
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Could not start the local AI engine.")), 10_000);
+        const check = () => {
+          if (localPort) {
+            clearTimeout(timer);
+            resolve();
+          } else {
+            setTimeout(check, 50);
+          }
+        };
+        check();
+      });
+    })().finally(() => {
+      engineCreation = null;
+    });
+  }
+  await engineCreation;
+}
+
+async function rewriteLocally(mode, payload, statusContext = {}) {
+  await ensureLocalEngine();
+  const id = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingLocalRequests.delete(id);
+      reject(new Error("The local AI model did not respond in time. Please try again."));
+    }, LOCAL_REQUEST_TIMEOUT_MS);
+
+    pendingLocalRequests.set(id, {
+      ...statusContext,
+      resolve: (raw) => {
+        clearTimeout(timer);
+        resolve(raw);
+      },
+      reject: (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    });
+    localPort.postMessage({ type: "LOCAL_REWRITE", id, mode, ...payload });
+  });
+}
+
+async function rewrite(text, instruction, requestedTemperature, statusContext) {
   const settings = await chrome.storage.local.get({
+    mode: DEFAULT_SETTINGS.mode,
     apiUrl: DEFAULT_SETTINGS.apiUrl,
     apiKey: DEFAULT_SETTINGS.apiKey,
     model: DEFAULT_SETTINGS.model,
     variants: DEFAULT_SETTINGS.variants,
     temperature: DEFAULT_SETTINGS.temperature,
+    chromeOutputLanguage: DEFAULT_SETTINGS.chromeOutputLanguage,
   });
   settings.apiUrl = settings.apiUrl.trim();
   settings.apiKey = settings.apiKey.trim();
   settings.model = settings.model.trim();
+
+  const count = Math.min(Math.max(Number(settings.variants) || 3, 1), 5);
+
+  if (settings.mode === "chrome") {
+    const raw = await rewriteLocally(
+      "chrome",
+      {
+        text,
+        instruction,
+        variants: count,
+        outputLanguage: settings.chromeOutputLanguage || "auto",
+      },
+      statusContext
+    );
+    const variants = extractVariants(raw);
+    if (variants.length) return variants;
+    const trimmed = String(raw || "").trim();
+    if (trimmed && !trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+      return [stripServicePrefix(trimmed)];
+    }
+    throw new Error("Chrome built-in AI returned an unexpected response format. Please try again.");
+  }
+
   if (!settings.apiKey && !isLocalEndpoint(settings.apiUrl)) {
     throw new Error("Add an API key in the extension settings.");
   }
 
-  const count = Math.min(Math.max(Number(settings.variants) || 3, 1), 5);
   const temperature = clampTemperature(
     requestedTemperature !== undefined && requestedTemperature !== null && requestedTemperature !== ""
       ? requestedTemperature

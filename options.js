@@ -1,12 +1,15 @@
 /**
  * Options page controller:
- * - Provider presets, endpoint validation, connection test, and model suggestions.
- * - Global temperature, variants count, and floating button visibility mode.
- * - CRUD and reordering for instruction templates (with optional per-template temperature).
- * - Per-provider/per-model token usage and configurable token pricing.
+ * - Mode switching between Cloud/Local-Server API and Chrome Built-in AI.
+ * - Provider presets, endpoint validation, connection test, model suggestions.
+ * - Chrome model availability check and download initiation.
+ * - Template CRUD with per-template temperature, usage stats, and pricing.
  */
 
 const form = document.querySelector("#settings-form");
+const modeSelect = document.querySelector("#mode");
+const cloudSettings = document.querySelector("#cloud-settings");
+const chromeSettings = document.querySelector("#chrome-settings");
 const presetSelect = document.querySelector("#provider-preset");
 const apiUrlInput = document.querySelector("#apiUrl");
 const apiKeyInput = document.querySelector("#apiKey");
@@ -14,6 +17,11 @@ const modelInput = document.querySelector("#model");
 const modelSuggestions = document.querySelector("#model-suggestions");
 const testConnectionButton = document.querySelector("#test-connection");
 const settingsStatus = document.querySelector("#status");
+
+const chromeModelStatus = document.querySelector("#chrome-model-status");
+const chromeProgress = document.querySelector("#chrome-progress");
+const downloadChromeModelBtn = document.querySelector("#download-chrome-model");
+const checkChromeModelBtn = document.querySelector("#check-chrome-model");
 
 const templateForm = document.querySelector("#template-form");
 const templateNameInput = document.querySelector("#template-name");
@@ -26,9 +34,24 @@ const templateList = document.querySelector("#template-list");
 const templateStatus = document.querySelector("#template-status");
 const pricingForm = document.querySelector("#pricing-form");
 const pricingStatus = document.querySelector("#pricing-status");
-const numberFormatter = new Intl.NumberFormat(undefined);
 
+const numberFormatter = new Intl.NumberFormat(undefined);
 let editingTemplateIndex = null;
+let chromeModelBusy = false;
+
+// ─── Mode switching ───────────────────────────────────────────────────────────
+
+function applyMode(modeValue) {
+  const isChrome = modeValue === "chrome";
+  cloudSettings.hidden = isChrome;
+  chromeSettings.hidden = !isChrome;
+  testConnectionButton.hidden = isChrome;
+  if (isChrome) updateChromeModelStatus();
+}
+
+modeSelect.addEventListener("change", () => applyMode(modeSelect.value));
+
+// ─── Provider presets (cloud mode) ───────────────────────────────────────────
 
 for (const preset of PROVIDER_PRESETS) {
   const option = document.createElement("option");
@@ -39,28 +62,37 @@ for (const preset of PROVIDER_PRESETS) {
 
 function syncPresetFromUrl(apiUrl) {
   const normalized = apiUrl.trim();
-  const match = PROVIDER_PRESETS.find((preset) => preset.apiUrl && preset.apiUrl === normalized);
+  const match = PROVIDER_PRESETS.find((p) => p.apiUrl && p.apiUrl === normalized);
   presetSelect.value = match ? match.id : "custom";
 }
 
 presetSelect.addEventListener("change", () => {
-  const preset = PROVIDER_PRESETS.find((item) => item.id === presetSelect.value);
+  const preset = PROVIDER_PRESETS.find((p) => p.id === presetSelect.value);
   if (!preset || preset.id === "custom") return;
   apiUrlInput.value = preset.apiUrl;
   if (preset.model) modelInput.value = preset.model;
 });
 
-apiUrlInput.addEventListener("input", () => {
-  syncPresetFromUrl(apiUrlInput.value);
-});
+apiUrlInput.addEventListener("input", () => syncPresetFromUrl(apiUrlInput.value));
+
+// ─── Load saved settings ──────────────────────────────────────────────────────
 
 chrome.storage.local.get(DEFAULT_SETTINGS).then((settings) => {
+  modeSelect.value = settings.mode || "cloud";
+
   for (const [key, value] of Object.entries(settings)) {
     const field = document.querySelector(`#${key}`);
     if (field) field.value = value;
   }
+
+  // Variants is shared; also mirror into chrome-variants
+  document.querySelector("#chrome-variants").value = settings.variants;
+
   syncPresetFromUrl(settings.apiUrl || DEFAULT_SETTINGS.apiUrl);
+  applyMode(modeSelect.value);
 });
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function formatCost(value) {
   return new Intl.NumberFormat(undefined, {
@@ -79,7 +111,7 @@ function setStatus(element, message, { isError = false, temporary = false } = {}
         element.textContent = "";
         element.classList.remove("error");
       }
-    }, 2200);
+    }, 2400);
   }
 }
 
@@ -90,14 +122,11 @@ async function ensureOriginPermission(apiUrl) {
     if (!["https:", "http:"].includes(url.protocol)) throw new Error("protocol");
     origin = url.origin + "/*";
   } catch {
-    setStatus(
-      settingsStatus,
-      "Enter a complete URL, for example https://openrouter.ai/api/v1/chat/completions",
-      { isError: true }
-    );
+    setStatus(settingsStatus, "Enter a complete URL, e.g. https://openrouter.ai/api/v1/chat/completions", {
+      isError: true,
+    });
     return false;
   }
-
   try {
     const granted = await chrome.permissions.request({ origins: [origin] });
     if (!granted) {
@@ -110,6 +139,8 @@ async function ensureOriginPermission(apiUrl) {
     return false;
   }
 }
+
+// ─── Test connection (cloud mode) ─────────────────────────────────────────────
 
 testConnectionButton.addEventListener("click", async () => {
   const apiUrl = apiUrlInput.value.trim();
@@ -151,6 +182,143 @@ testConnectionButton.addEventListener("click", async () => {
   }
 });
 
+// ─── Chrome model management ──────────────────────────────────────────────────
+
+async function updateChromeModelStatus() {
+  if (!globalThis.LanguageModel) {
+    chromeModelStatus.textContent =
+      "Chrome built-in AI (LanguageModel API) is not available in this browser. See the requirements below.";
+    downloadChromeModelBtn.disabled = true;
+    checkChromeModelBtn.disabled = true;
+    return;
+  }
+
+  chromeModelStatus.textContent = "Checking model status…";
+  downloadChromeModelBtn.disabled = true;
+
+  try {
+    const opts = getChromeModelOptions("en");
+    const availability = await globalThis.LanguageModel.availability(opts);
+
+    if (availability === "available") {
+      chromeModelStatus.textContent = "✅ Model is downloaded and ready on this device.";
+      downloadChromeModelBtn.textContent = "Re-check model";
+      downloadChromeModelBtn.disabled = false;
+    } else if (availability === "downloading") {
+      chromeModelStatus.textContent = "⏳ Model is currently downloading in Chrome. You can use the extension once it finishes.";
+      downloadChromeModelBtn.textContent = "Refresh status";
+      downloadChromeModelBtn.disabled = false;
+    } else if (availability === "downloadable") {
+      chromeModelStatus.textContent = "⬇️ Model is available but not downloaded. Click the button below to start.";
+      downloadChromeModelBtn.textContent = "Download Chrome model";
+      downloadChromeModelBtn.disabled = false;
+    } else {
+      chromeModelStatus.textContent =
+        "❌ Chrome built-in AI is not supported on this device. Check the requirements below.";
+      downloadChromeModelBtn.disabled = true;
+    }
+  } catch (error) {
+    chromeModelStatus.textContent = `Error checking model status: ${error.message}`;
+    downloadChromeModelBtn.disabled = true;
+  }
+}
+
+checkChromeModelBtn.addEventListener("click", updateChromeModelStatus);
+
+downloadChromeModelBtn.addEventListener("click", async () => {
+  if (!globalThis.LanguageModel || chromeModelBusy) return;
+  chromeModelBusy = true;
+  downloadChromeModelBtn.disabled = true;
+  checkChromeModelBtn.disabled = true;
+  chromeProgress.hidden = false;
+  chromeProgress.removeAttribute("value");
+  chromeModelStatus.textContent = "Starting Chrome model setup…";
+
+  // Chrome requires a user gesture to initiate model download, so we call create() here.
+  let downloadProgressFired = false;
+  let availabilityPollInterval = null;
+
+  availabilityPollInterval = setInterval(async () => {
+    if (downloadProgressFired) return;
+    try {
+      const opts = getChromeModelOptions("en");
+      const state = await globalThis.LanguageModel.availability(opts);
+      if (state === "available") {
+        chromeModelStatus.textContent = "✅ Model is ready.";
+        chromeProgress.value = 1;
+      } else if (state === "downloading") {
+        chromeModelStatus.textContent = "⏳ Downloading… (Chrome hasn't reported exact progress yet)";
+      }
+    } catch {
+      /* ignore poll errors */
+    }
+  }, 2500);
+
+  try {
+    const opts = getChromeModelOptions("en");
+    const session = await globalThis.LanguageModel.create({
+      ...opts,
+      initialPrompts: [{ role: "system", content: "You are a text editor." }],
+      monitor(monitor) {
+        monitor.addEventListener("downloadprogress", (event) => {
+          downloadProgressFired = true;
+          const percent = Math.round(event.loaded * 100);
+          chromeProgress.value = event.loaded;
+          chromeModelStatus.textContent = `⏳ Downloading Chrome model: ${percent}%`;
+        });
+      },
+    });
+    session.destroy?.();
+    chromeProgress.value = 1;
+    chromeModelStatus.textContent = "✅ Chrome model is downloaded and ready on this device.";
+  } catch (error) {
+    chromeModelStatus.textContent = `❌ Model setup failed: ${error.message}`;
+  } finally {
+    clearInterval(availabilityPollInterval);
+    chromeModelBusy = false;
+    chromeProgress.hidden = true;
+    downloadChromeModelBtn.disabled = false;
+    checkChromeModelBtn.disabled = false;
+  }
+});
+
+// ─── Save settings ────────────────────────────────────────────────────────────
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(form));
+  const mode = modeSelect.value;
+
+  const settings = {
+    mode,
+    floatingButtonMode: data.floatingButtonMode,
+  };
+
+  if (mode === "chrome") {
+    settings.chromeOutputLanguage = data.chromeOutputLanguage || "auto";
+    settings.variants = Number(data["chrome-variants"]) || DEFAULT_SETTINGS.variants;
+  } else {
+    settings.apiUrl = (data.apiUrl || "").trim();
+    settings.apiKey = (data.apiKey || "").trim();
+    settings.model = (data.model || "").trim();
+    settings.variants = Number(data.variants) || DEFAULT_SETTINGS.variants;
+    settings.temperature = clampTemperature(data.temperature);
+
+    if (!settings.apiKey && !isLocalEndpoint(settings.apiUrl)) {
+      setStatus(settingsStatus, "Enter an API key (only local endpoints can omit it).", { isError: true });
+      return;
+    }
+    const hasPermission = await ensureOriginPermission(settings.apiUrl);
+    if (!hasPermission) return;
+  }
+
+  await chrome.storage.local.set(settings);
+  renderUsage();
+  setStatus(settingsStatus, "Saved", { temporary: true });
+});
+
+// ─── Usage stats ──────────────────────────────────────────────────────────────
+
 async function renderUsage() {
   const {
     apiUsageStats = {},
@@ -167,7 +335,9 @@ async function renderUsage() {
   });
 
   document.querySelector("#usage-cost").textContent = formatCost(apiUsageStats.cost);
-  document.querySelector("#usage-requests").textContent = numberFormatter.format(Number(apiUsageStats.requests) || 0);
+  document.querySelector("#usage-requests").textContent = numberFormatter.format(
+    Number(apiUsageStats.requests) || 0
+  );
   document.querySelector("#usage-input-tokens").textContent = numberFormatter.format(
     Number(apiUsageStats.inputTokens) || 0
   );
@@ -189,7 +359,7 @@ async function renderUsage() {
   table.replaceChildren(
     ...entries.map((entry) => {
       const row = document.createElement("tr");
-      for (const value of [
+      for (const val of [
         entry.provider,
         entry.model,
         numberFormatter.format(Number(entry.requests) || 0),
@@ -197,7 +367,7 @@ async function renderUsage() {
         formatCost(entry.cost),
       ]) {
         const cell = document.createElement("td");
-        cell.textContent = value;
+        cell.textContent = val;
         row.append(cell);
       }
       return row;
@@ -220,12 +390,7 @@ pricingForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const inputPerMillion = Number(document.querySelector("#input-per-million").value);
   const outputPerMillion = Number(document.querySelector("#output-per-million").value);
-  if (
-    !Number.isFinite(inputPerMillion) ||
-    !Number.isFinite(outputPerMillion) ||
-    inputPerMillion < 0 ||
-    outputPerMillion < 0
-  ) {
+  if (!Number.isFinite(inputPerMillion) || !Number.isFinite(outputPerMillion) || inputPerMillion < 0 || outputPerMillion < 0) {
     setStatus(pricingStatus, "Enter prices of zero or more.", { isError: true });
     return;
   }
@@ -245,6 +410,8 @@ document.querySelector("#reset-usage").addEventListener("click", async () => {
   await chrome.storage.local.set({ apiUsageStats: {} });
   renderUsage();
 });
+
+// ─── Template management ──────────────────────────────────────────────────────
 
 function resetTemplateEditor() {
   editingTemplateIndex = null;
@@ -286,11 +453,11 @@ async function renderTemplates() {
       const name = document.createElement("strong");
       const instruction = document.createElement("p");
       name.textContent = template.name;
-      if (template.temperature !== undefined && template.temperature !== null && template.temperature !== "") {
-        const tempBadge = document.createElement("span");
-        tempBadge.className = "template-meta";
-        tempBadge.textContent = `t=${template.temperature}`;
-        name.append(tempBadge);
+      if (template.temperature !== undefined && template.temperature !== null) {
+        const badge = document.createElement("span");
+        badge.className = "template-meta";
+        badge.textContent = `t=${template.temperature}`;
+        name.append(badge);
       }
       instruction.textContent = template.instruction;
       details.append(name, instruction);
@@ -298,64 +465,54 @@ async function renderTemplates() {
       const actions = document.createElement("div");
       actions.className = "template-actions";
 
-      const moveUp = document.createElement("button");
-      moveUp.type = "button";
-      moveUp.className = "icon-button";
-      moveUp.textContent = "↑";
-      moveUp.disabled = index === 0;
-      moveUp.setAttribute("aria-label", `Move ${template.name} up`);
-      moveUp.addEventListener("click", async () => {
+      const makeBtn = (label, ariaLabel, onClick, secondary = false) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = secondary ? "secondary-button" : "icon-button";
+        btn.textContent = label;
+        btn.setAttribute("aria-label", ariaLabel);
+        btn.addEventListener("click", onClick);
+        return btn;
+      };
+
+      const moveUp = makeBtn("↑", `Move ${template.name} up`, async () => {
         const current = await getTemplates();
-        if (index <= 0 || index >= current.length) return;
+        if (index <= 0) return;
         [current[index - 1], current[index]] = [current[index], current[index - 1]];
         if (editingTemplateIndex === index) editingTemplateIndex = index - 1;
         else if (editingTemplateIndex === index - 1) editingTemplateIndex = index;
         await saveTemplates(current);
       });
+      moveUp.disabled = index === 0;
 
-      const moveDown = document.createElement("button");
-      moveDown.type = "button";
-      moveDown.className = "icon-button";
-      moveDown.textContent = "↓";
-      moveDown.disabled = index === instructionTemplates.length - 1;
-      moveDown.setAttribute("aria-label", `Move ${template.name} down`);
-      moveDown.addEventListener("click", async () => {
+      const moveDown = makeBtn("↓", `Move ${template.name} down`, async () => {
         const current = await getTemplates();
-        if (index < 0 || index >= current.length - 1) return;
+        if (index >= current.length - 1) return;
         [current[index], current[index + 1]] = [current[index + 1], current[index]];
         if (editingTemplateIndex === index) editingTemplateIndex = index + 1;
         else if (editingTemplateIndex === index + 1) editingTemplateIndex = index;
         await saveTemplates(current);
       });
+      moveDown.disabled = index === instructionTemplates.length - 1;
 
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "secondary-button";
-      edit.textContent = "Edit";
-      edit.setAttribute("aria-label", `Edit ${template.name}`);
-      edit.addEventListener("click", () => {
+      const edit = makeBtn("Edit", `Edit ${template.name}`, () => {
         editingTemplateIndex = index;
         templateNameInput.value = template.name;
         templateInstructionInput.value = template.instruction;
         templateTemperatureInput.value =
-          template.temperature !== undefined && template.temperature !== null ? String(template.temperature) : "";
+          template.temperature !== undefined ? String(template.temperature) : "";
         templateSubmitButton.textContent = "Save template";
         templateCancelButton.hidden = false;
         templateNameInput.focus();
-      });
+      }, true);
 
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "secondary-button";
-      remove.textContent = "Remove";
-      remove.setAttribute("aria-label", `Remove ${template.name}`);
-      remove.addEventListener("click", async () => {
+      const remove = makeBtn("Remove", `Remove ${template.name}`, async () => {
         const current = await getTemplates();
         current.splice(index, 1);
         if (editingTemplateIndex === index) resetTemplateEditor();
         else if (editingTemplateIndex !== null && editingTemplateIndex > index) editingTemplateIndex -= 1;
         await saveTemplates(current);
-      });
+      }, true);
 
       actions.append(moveUp, moveDown, edit, remove);
       item.append(details, actions);
@@ -388,9 +545,7 @@ templateForm.addEventListener("submit", async (event) => {
   if (!name || !instruction) return;
 
   const entry = { name, instruction };
-  if (rawTemp !== "") {
-    entry.temperature = clampTemperature(rawTemp);
-  }
+  if (rawTemp !== "") entry.temperature = clampTemperature(rawTemp);
 
   const current = await getTemplates();
   if (editingTemplateIndex !== null && current[editingTemplateIndex]) {
@@ -405,26 +560,4 @@ templateForm.addEventListener("submit", async (event) => {
   resetTemplateEditor();
   await saveTemplates(current);
   setStatus(templateStatus, "Template added", { temporary: true });
-});
-
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const settings = Object.fromEntries(new FormData(form));
-  settings.apiUrl = settings.apiUrl.trim();
-  settings.apiKey = settings.apiKey.trim();
-  settings.model = settings.model.trim();
-  settings.variants = Number(settings.variants);
-  settings.temperature = clampTemperature(settings.temperature);
-
-  if (!settings.apiKey && !isLocalEndpoint(settings.apiUrl)) {
-    setStatus(settingsStatus, "Enter an API key (only local endpoints can omit it).", { isError: true });
-    return;
-  }
-
-  const hasPermission = await ensureOriginPermission(settings.apiUrl);
-  if (!hasPermission) return;
-
-  await chrome.storage.local.set(settings);
-  renderUsage();
-  setStatus(settingsStatus, "Saved", { temporary: true });
 });
